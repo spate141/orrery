@@ -1,0 +1,48 @@
+# Waveshare ESP32-S3-Touch-AMOLED-1.43, confirmed V2 panel revision.
+# See docs/hardware.md for what these depend on. Shared across every
+# experience via each experience's CMakeLists.txt SDKCONFIG_DEFAULTS list —
+# do not duplicate these into a per-experience sdkconfig.defaults.
+
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Board's USB-C is wired to the ESP32-S3's native USB peripheral, not a
+# UART bridge chip, so console/logging goes over that same USB Serial/JTAG
+# channel for now. Phase 2 moves this to the UART pads once the USB
+# channel starts carrying the host<->device JSON protocol instead.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Octal PSRAM at 80MHz, per plan.md pitfall #6 — without this the display
+# renders but at an unusable frame rate.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
+CONFIG_SPIRAM_RODATA=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+
+# 1ms tick granularity instead of the 10ms default, so LVGL's 33ms
+# refresh period (CONFIG_LV_DEF_REFR_PERIOD, i.e. ~30fps) actually
+# resolves to ~33ms instead of rounding up to 40ms (25fps). Matches the
+# vendor demo's own sdkconfig.defaults.
+CONFIG_FREERTOS_HZ=1000
+
+# Panel is RGB565 over QSPI with byte-swapped word order; every experience
+# uses the same panel, so this is board-level, not per-experience.
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_COLOR_16_SWAP=y
+
+# LVGL's built-in allocator uses a fixed 64KB static pool by default. Routing
+# through the standard C allocator lets LVGL draw from the general ESP-IDF
+# heap, which includes the 8MB PSRAM pool (CONFIG_SPIRAM_USE_MALLOC=y,
+# already on) — a sensible default for any experience that allocates
+# LVGL buffers/objects beyond the small default pool.
+CONFIG_LV_USE_CLIB_MALLOC=y
+
+# Needed by orrery_app's app_screenshot() (common/components/orrery_app),
+# which calls lv_snapshot_take to dump the framebuffer over serial for
+# debugging. Off by default in LVGL 9.5.
+CONFIG_LV_USE_SNAPSHOT=y

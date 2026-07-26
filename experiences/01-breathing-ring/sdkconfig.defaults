@@ -1,0 +1,3 @@
+# Overrides specific to the breathing-ring experience go here, layered on
+# top of ../../common/sdkconfig.defaults. Empty for now -- this experience
+# needs nothing beyond the shared board defaults.
