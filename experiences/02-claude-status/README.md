@@ -11,31 +11,71 @@ running at once.
 Unlike 01, message passing here is entirely over **WiFi**, not the serial
 link — the USB-C cable only powers the board.
 
-## Flash it
+## Setup from scratch (new machine, same board)
+
+Everything below assumes the board itself is already the confirmed
+`ESP32-S3-Touch-AMOLED-1.43` V2 revision this repo targets (see the root
+`README.md` and `docs/hardware.md` if you're not sure) — if you're setting
+up a second machine to talk to a board someone else already flashed, skip
+to step 4.
+
+**0. Toolchain.** First time using ESP-IDF on this machine? Follow
+`docs/esp-idf-setup.md`. Flashing from WSL specifically (USB passthrough
+via usbipd-win) needs `docs/wsl-usb-passthrough.md` too.
+
+**1. WiFi credentials.**
+
+```bash
+cd experiences/02-claude-status
+cp main/wifi_secrets.h.example main/wifi_secrets.h
+```
+
+Edit `wifi_secrets.h` and fill in your **2.4GHz** SSID/password (the
+ESP32-S3 has no 5GHz radio). Optionally also fill in the commented-out
+`WIFI_STATIC_IP`/`WIFI_STATIC_GATEWAY`/`WIFI_STATIC_NETMASK` block right
+below it to pin the board to a fixed address instead of taking a DHCP
+lease that can change later — see `docs/networking.md`'s "Static IP"
+section for how to pick one safely. This file is gitignored; it never gets
+committed.
+
+**2. Flash it.**
 
 ```bash
 get_idf   # or: source ~/esp/esp-idf/export.sh
-cd experiences/02-claude-status
-cp main/wifi_secrets.h.example main/wifi_secrets.h   # then edit it -- 2.4GHz SSID/password
 idf.py set-target esp32s3
 idf.py -p /dev/ttyACM0 build flash monitor   # adjust the port for your OS
 ```
 
 Watch the panel: a dim slate ring while WiFi associates, then a green
 `READY` card showing the board's IP address for ten seconds before it
-settles into a dim idle screen. Note that IP — see
-`docs/claude-hooks.md` for wiring it up to Claude Code, or jump straight
-to:
+settles into a dim idle screen. Note that IP (or, if you set a static one
+in step 1, you already know it).
+
+**3. Point the host script at the board, and test it.**
 
 ```bash
 python3 host/orrery_claude_hook.py --set-board <the-ip-you-saw>
-python3 host/orrery_claude_hook.py --test   # walk every state without touching Claude Code
+python3 host/orrery_claude_hook.py --test   # walks every state on the panel, no Claude Code needed
 ```
 
-By default that IP comes from a DHCP lease and can change (router reboot,
-lease expiry). Configure a static IP in `wifi_secrets.h` (see the
-commented-out block in `wifi_secrets.h.example`, and `docs/networking.md`'s
-"Static IP" section) to pin it, so `--set-board` only needs running once.
+`--set-board` probes the address, confirms it's actually this board (not
+some other device answering on port 80), and saves it to
+`~/.orrery/board`. If you didn't set a static IP, that address can change
+later (router reboot, lease expiry) — re-run `--set-board` if the board
+stops updating, or use `--scan` if you've lost track of the IP (see
+`docs/claude-hooks.md`'s troubleshooting section).
+
+**4. Wire it into Claude Code.** Merge `host/settings.snippet.json` into
+`~/.claude/settings.json`, replacing every `$H` in it with the **absolute**
+path to `host/orrery_claude_hook.py` on this machine (it must be absolute —
+`${CLAUDE_PROJECT_DIR}` won't work here, since this hook is meant to apply
+to every project, not just this repo). If you already have other hooks
+configured, merge the `"hooks"` object rather than replacing it — hooks
+are additive across events. Full details, including what each of the
+eight wired events does and why, are in `docs/claude-hooks.md`.
+
+That's it — start (or resume) any Claude Code session on this machine and
+the ring should react.
 
 ## What it looks like
 
