@@ -9,7 +9,7 @@ host-side setup and the hooks configuration itself.
 
 - The board flashed and connected — watch its screen for a `READY` card
   showing its IP address, or check the serial log
-  (`idf.py -p /dev/ttyACM0 monitor`) for a `sta ip: ...` line.
+  (`idf.py -p /dev/ttyACM0 monitor`) for a `net: got ip: ...` line.
 - Python 3 on the host (already required to run Claude Code's own
   tooling on every platform this targets — no extra dependency).
 
@@ -32,7 +32,10 @@ scans your host's local /24 for a board (this works from WSL2 because
 *outbound* connections through its NAT are fine — it's only inbound
 that's broken, which is exactly why the board runs the server and not
 the host; see `docs/networking.md`). A DHCP reservation for the board's
-MAC address on your router avoids needing this more than once.
+MAC address on your router avoids needing this more than once — or
+configure a static IP in `wifi_secrets.h` so the address never changes
+in the first place (see `docs/networking.md`'s "Static IP" section);
+either way, `--set-board` then becomes a one-time step.
 
 You can override the configured board per-shell with `$ORRERY_BOARD`
 (takes priority over `~/.orrery/board`) — handy if you have more than one
@@ -141,7 +144,8 @@ debugging.
   wired connection from the host if your setup allows it.
 - **The board's IP changed and hooks silently do nothing** — re-run
   `--set-board` (or `--scan` first if you don't know the new IP), or set
-  a DHCP reservation on your router so this stops happening.
+  a DHCP reservation on your router — or a static IP in `wifi_secrets.h`
+  (`docs/networking.md`) — so this stops happening.
 - **The board rebooted** (power cycle, crash, OTA — not applicable
   today, but worth knowing) — sessions are held in RAM only; on reboot
   the session table is empty and repopulates from whatever hooks fire

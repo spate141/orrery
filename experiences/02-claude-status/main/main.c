@@ -18,6 +18,27 @@
 #error "Copy main/wifi_secrets.h.example to main/wifi_secrets.h and fill in your 2.4GHz WiFi credentials. See this experience's README."
 #endif
 
+// Static IP is optional -- see wifi_secrets.h.example. Leaving
+// WIFI_STATIC_IP undefined keeps the DHCP behavior unchanged.
+#if defined(WIFI_STATIC_IP) && !(defined(WIFI_STATIC_GATEWAY) && defined(WIFI_STATIC_NETMASK))
+#error "WIFI_STATIC_IP also needs WIFI_STATIC_GATEWAY and WIFI_STATIC_NETMASK defined in wifi_secrets.h."
+#endif
+
+#if defined(WIFI_STATIC_IP)
+#ifndef WIFI_STATIC_DNS
+#define WIFI_STATIC_DNS NULL
+#endif
+static const net_static_ip_t s_static_ip = {
+    .ip = WIFI_STATIC_IP,
+    .gateway = WIFI_STATIC_GATEWAY,
+    .netmask = WIFI_STATIC_NETMASK,
+    .dns = WIFI_STATIC_DNS,
+};
+#define STATIC_IP_CFG (&s_static_ip)
+#else
+#define STATIC_IP_CFG NULL
+#endif
+
 static const char *TAG = "main";
 
 static bool s_server_started = false;
@@ -81,7 +102,7 @@ void app_main(void)
 
     status_model_init();
 
-    esp_err_t err = net_wifi_begin(WIFI_SSID, WIFI_PASSWORD, "orrery", on_net_status);
+    esp_err_t err = net_wifi_begin(WIFI_SSID, WIFI_PASSWORD, "orrery", STATIC_IP_CFG, on_net_status);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "net_wifi_begin failed: %s", esp_err_to_name(err));
     }

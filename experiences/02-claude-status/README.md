@@ -32,6 +32,11 @@ python3 host/orrery_claude_hook.py --set-board <the-ip-you-saw>
 python3 host/orrery_claude_hook.py --test   # walk every state without touching Claude Code
 ```
 
+By default that IP comes from a DHCP lease and can change (router reboot,
+lease expiry). Configure a static IP in `wifi_secrets.h` (see the
+commented-out block in `wifi_secrets.h.example`, and `docs/networking.md`'s
+"Static IP" section) to pin it, so `--set-board` only needs running once.
+
 ## What it looks like
 
 A ring around the edge of the panel, glow-layered the same way as 01's

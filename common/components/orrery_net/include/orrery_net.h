@@ -24,10 +24,21 @@
 
 typedef enum {
     NET_STATE_IDLE,        // before net_wifi_begin() is called
-    NET_STATE_CONNECTING,  // associating / waiting for DHCP
+    NET_STATE_CONNECTING,  // associating / waiting for DHCP (skipped if a
+                           // static IP was configured)
     NET_STATE_CONNECTED,   // has an IP
     NET_STATE_RETRYING,    // lost connection or failed, backing off
 } net_state_t;
+
+// Optional static IP config for net_wifi_begin(). All strings are dotted
+// IPv4 ("192.168.1.42"). `dns` may be NULL, in which case `gateway` is
+// used as the DNS server -- which is what a home router is anyway.
+typedef struct {
+    const char *ip;
+    const char *gateway;
+    const char *netmask;
+    const char *dns;
+} net_static_ip_t;
 
 // Fired on every state change. `ip` is "0.0.0.0" unless state is
 // NET_STATE_CONNECTED. `attempt` is the reconnect attempt counter (0 on
@@ -42,7 +53,14 @@ typedef void (*net_status_fn)(net_state_t state, const char *ip, int attempt, co
 // first connection attempt and returns immediately -- this does not block
 // waiting for an IP. `cb` may be NULL. Safe to call once at startup, after
 // app_begin() (so the panel is already up and can show "connecting").
-esp_err_t net_wifi_begin(const char *ssid, const char *password, const char *hostname, net_status_fn cb);
+//
+// `static_ip` may be NULL for DHCP (the default, and the only behavior
+// before this parameter existed). If non-NULL, the DHCP client is stopped
+// and the netif is configured with the given IP/gateway/netmask/DNS before
+// esp_wifi_start() -- IP_EVENT_STA_GOT_IP still fires once association
+// completes, so callers don't need to change how they detect "connected".
+esp_err_t net_wifi_begin(const char *ssid, const char *password, const char *hostname,
+                          const net_static_ip_t *static_ip, net_status_fn cb);
 
 net_state_t net_wifi_state(void);
 

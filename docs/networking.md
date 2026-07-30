@@ -52,6 +52,38 @@ addition later, but isn't included -- it would work for some hosts and
 silently not for others, which is worse than a single approach that works
 everywhere.
 
+## Static IP
+
+DHCP is the default and works fine until the lease changes -- the router
+reboots, the pool churns, or the board is off long enough for the lease to
+expire while it's gone. When that happens, the cached address in
+`~/.orrery/board` goes stale and every hook POST fails silently (see
+`docs/claude-hooks.md`'s troubleshooting section); the only symptom is a
+panel that stopped updating.
+
+`orrery_net`'s `net_wifi_begin()` takes an optional `net_static_ip_t *`. Set
+`WIFI_STATIC_IP`/`WIFI_STATIC_GATEWAY`/`WIFI_STATIC_NETMASK` (and optionally
+`WIFI_STATIC_DNS`) in `wifi_secrets.h` -- see the commented-out block in
+`wifi_secrets.h.example` -- and the board configures that address instead of
+running a DHCP client. Leave them unset and nothing changes.
+
+Two things worth knowing before using it:
+
+- **Pick an address outside your router's DHCP pool.** If the pool can also
+  hand out the same address, you get an intermittent conflict with whatever
+  device the router double-assigned it to. The pool range is usually shown
+  on the router's LAN/DHCP settings page.
+- **It's per-network.** Moving the board to a different WiFi means editing
+  `wifi_secrets.h` and reflashing, since the gateway/netmask are specific to
+  the old network.
+
+A **DHCP reservation on the router** is the equivalent fix without a
+firmware change -- the board already sets DHCP hostname `"orrery"`
+(`main.c`'s `net_wifi_begin()` call), so it's identifiable in the router's
+client list to reserve against. Either approach solves the same problem;
+the static-IP option exists for routers that don't offer reservations, or
+when you'd rather the address live in the repo than in router config.
+
 ## Internal RAM budget
 
 This is the risk worth understanding before adding WiFi to *any* future

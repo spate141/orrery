@@ -112,7 +112,49 @@ static esp_err_t nvs_init_or_erase(void)
     return err;
 }
 
-esp_err_t net_wifi_begin(const char *ssid, const char *password, const char *hostname, net_status_fn cb)
+// Parses a dotted-IPv4 string with esp_netif_str_to_ip4() and ESP_LOGE's
+// which field was bad on failure, rather than silently falling back to
+// DHCP -- a typo here should be loud, not a mysterious reconnect loop.
+static esp_err_t parse_ip(const char *field_name, const char *str, esp_ip4_addr_t *out)
+{
+    if (esp_netif_str_to_ip4(str, out) != ESP_OK) {
+        ESP_LOGE(TAG, "static ip config: bad %s: \"%s\"", field_name, str ? str : "(null)");
+        return ESP_ERR_INVALID_ARG;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t apply_static_ip(esp_netif_t *netif, const net_static_ip_t *cfg)
+{
+    esp_netif_ip_info_t info = {0};
+    ESP_RETURN_ON_ERROR(parse_ip("ip", cfg->ip, &info.ip), TAG, "static ip parse failed");
+    ESP_RETURN_ON_ERROR(parse_ip("gateway", cfg->gateway, &info.gw), TAG, "static ip parse failed");
+    ESP_RETURN_ON_ERROR(parse_ip("netmask", cfg->netmask, &info.netmask), TAG, "static ip parse failed");
+
+    // Stopping the DHCP client before the netif has started returns
+    // ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED -- that's the expected state
+    // here, not a failure (same shape as the ESP_ERR_INVALID_STATE
+    // tolerance on esp_event_loop_create_default() above).
+    esp_err_t err = esp_netif_dhcpc_stop(netif);
+    if (err != ESP_OK && err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+        ESP_LOGE(TAG, "esp_netif_dhcpc_stop failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    ESP_RETURN_ON_ERROR(esp_netif_set_ip_info(netif, &info), TAG, "esp_netif_set_ip_info failed");
+
+    esp_netif_dns_info_t dns_info = {0};
+    dns_info.ip.type = ESP_IPADDR_TYPE_V4;
+    const char *dns_str = cfg->dns != NULL ? cfg->dns : cfg->gateway;
+    ESP_RETURN_ON_ERROR(parse_ip("dns", dns_str, &dns_info.ip.u_addr.ip4), TAG, "static ip parse failed");
+    ESP_RETURN_ON_ERROR(esp_netif_set_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns_info), TAG,
+                         "esp_netif_set_dns_info failed");
+
+    ESP_LOGI(TAG, "static ip: %s", cfg->ip);
+    return ESP_OK;
+}
+
+esp_err_t net_wifi_begin(const char *ssid, const char *password, const char *hostname,
+                          const net_static_ip_t *static_ip, net_status_fn cb)
 {
     s_cb = cb;
 
@@ -141,6 +183,13 @@ esp_err_t net_wifi_begin(const char *ssid, const char *password, const char *hos
     }
     if (hostname != NULL) {
         esp_netif_set_hostname(s_netif, hostname);
+    }
+
+    if (static_ip != NULL) {
+        esp_err_t static_err = apply_static_ip(s_netif, static_ip);
+        if (static_err != ESP_OK) {
+            return static_err;
+        }
     }
 
     const esp_timer_create_args_t timer_args = {
