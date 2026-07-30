@@ -1,6 +1,7 @@
 #include "orrery_app.h"
 
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -79,13 +80,49 @@ lv_obj_t *app_text(lv_obj_t *parent, int x, int y, const char *str, app_color_t 
     lv_obj_t *obj = lv_label_create(parent);
     lv_label_set_text(obj, str);
     lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
-    // Only the default 14px Montserrat font is built into this project's
-    // LVGL config (see common/sdkconfig.defaults); font_size is accepted
-    // for API stability but doesn't yet select a different size.
-    (void)font_size;
+    if (font_size > 0) {
+        lv_obj_set_style_text_font(obj, app_font(font_size), 0);
+    }
     lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, 0);
     app_set_pos(obj, x, y);
     return obj;
+}
+
+void app_text_set(lv_obj_t *obj, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    lv_label_set_text_vfmt(obj, fmt, ap);
+    va_end(ap);
+}
+
+// Table of compiled-in Montserrat sizes, largest first, guarded so this
+// compiles and behaves correctly whether or not an experience opted extra
+// sizes in via CONFIG_LV_FONT_MONTSERRAT_<n>. 14px is always present (it's
+// LVGL's own default), so the walk-down always finds something.
+const lv_font_t *app_font(int size)
+{
+#if LV_FONT_MONTSERRAT_48
+    if (size >= 48) {
+        return &lv_font_montserrat_48;
+    }
+#endif
+#if LV_FONT_MONTSERRAT_28
+    if (size >= 28) {
+        return &lv_font_montserrat_28;
+    }
+#endif
+#if LV_FONT_MONTSERRAT_24
+    if (size >= 24) {
+        return &lv_font_montserrat_24;
+    }
+#endif
+#if LV_FONT_MONTSERRAT_20
+    if (size >= 20) {
+        return &lv_font_montserrat_20;
+    }
+#endif
+    return &lv_font_montserrat_14;
 }
 
 void app_set_pos(lv_obj_t *obj, int x, int y)
@@ -107,6 +144,8 @@ void app_set_color(lv_obj_t *obj, app_color_t color)
 {
     if (lv_obj_check_type(obj, &lv_arc_class)) {
         lv_obj_set_style_arc_color(obj, lv_color_hex(color), LV_PART_INDICATOR);
+    } else if (lv_obj_check_type(obj, &lv_label_class)) {
+        lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
     } else {
         lv_obj_set_style_bg_color(obj, lv_color_hex(color), 0);
     }

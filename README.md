@@ -31,7 +31,7 @@ variant), confirmed V2 panel revision.
 | RTC | PCF85063 | I2C |
 | PMIC | ETA6098 | |
 | Storage | microSD slot | SPI |
-| Radios | WiFi + Bluetooth (on-chip, not yet used by any experience) | |
+| Radios | WiFi + Bluetooth (on-chip; WiFi used by 02-claude-status) | |
 
 <img src="docs/board-pinout.jpeg" alt="Board pinout sticker" width="400">
 
@@ -54,11 +54,19 @@ common/components/
                   draw a shape, animate it, read the clock, take a
                   screenshot -- without hand-writing LVGL boilerplate in
                   every new experience.
+  orrery_net/     WiFi station bring-up, for experiences that need a
+                  network connection. Kept separate from orrery_bsp so
+                  offline experiences (like 01) never link esp_wifi/lwIP.
 
 experiences/
   01-breathing-ring/   first experience: a ring that dims and brightens
                        smoothly. Confirms the panel, color order, and
                        LVGL bring-up are all correct.
+  02-claude-status/    a live Claude Code status display -- a colored,
+                       animated ring shows what your Claude Code
+                       session(s) are doing (thinking, running a tool,
+                       waiting on your approval), pushed over WiFi from
+                       Claude Code hooks on your host machine.
   (more to come -- each new experience gets its own numbered folder here)
 
 docs/
@@ -68,6 +76,9 @@ docs/
   screenshot.md            how to pull a screenshot off the physical
                            display over serial, for debugging without a
                            camera
+  networking.md            WiFi bring-up: credentials, internal-RAM
+                           budget, why the board runs the HTTP server
+  claude-hooks.md          wiring Claude Code hooks to 02-claude-status
 ```
 
 Each experience is a full, independently buildable ESP-IDF project. New

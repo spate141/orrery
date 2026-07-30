@@ -37,15 +37,32 @@ lv_obj_t *app_circle(lv_obj_t *parent, int x, int y, int radius, app_color_t col
 // This is what draws a "ring" like the breathing-ring experience's arc.
 lv_obj_t *app_ring(lv_obj_t *parent, int x, int y, int radius, int stroke_width, app_color_t color);
 
-// A line of text, centered at (x, y).
+// A line of text, centered at (x, y). font_size selects the nearest
+// available compiled-in font at or below the requested size (see
+// app_font() below) -- pass 0 to leave LVGL's default (Montserrat 14,
+// always compiled in) alone.
 lv_obj_t *app_text(lv_obj_t *parent, int x, int y, const char *str, app_color_t color, int font_size);
 
 // Re-centers an existing shape at (x, y). Works for anything app_* created.
 void app_set_pos(lv_obj_t *obj, int x, int y);
 
-// Recolors a shape created by app_circle/app_ring. No-op on app_text
-// objects -- use lv_obj_set_style_text_color directly for those.
+// Recolors a shape created by app_circle/app_ring/app_text. Text color on
+// app_text objects, arc color on app_ring objects, background color on
+// everything else (app_circle).
 void app_set_color(lv_obj_t *obj, app_color_t color);
+
+// printf-shaped label text setter, for UI that rewrites labels every
+// frame/tick without hand-rolling a scratch snprintf buffer at every call
+// site. obj must be a label (e.g. one returned by app_text).
+void app_text_set(lv_obj_t *obj, const char *fmt, ...);
+
+// Nearest available compiled-in Montserrat font at or below `size`,
+// falling back to the smallest one compiled in (always at least 14px).
+// Which sizes exist beyond 14 is a per-experience build-time choice --
+// each one costs flash, so opt in via CONFIG_LV_FONT_MONTSERRAT_<n> in
+// that experience's sdkconfig.defaults. Exposed directly (not just via
+// app_text) so an experience can style a label it built another way.
+const lv_font_t *app_font(int size);
 
 // --- Animation ---
 // Runs `fn(target, t)` every frame for duration_ms, with t sweeping 0..1

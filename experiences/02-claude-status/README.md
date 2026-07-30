@@ -1,0 +1,243 @@
+# 02 — Claude status
+
+A live status display for Claude Code, running on the same round AMOLED
+panel as `01-breathing-ring`. The board joins your WiFi, runs a small HTTP
+server, and Claude Code hooks on your host machine POST it a status
+update on every session event — a colored, animated ring plus text tells
+you at a glance whether Claude is thinking, running a tool, blocked
+waiting on your approval, or done, for however many sessions you have
+running at once.
+
+Unlike 01, message passing here is entirely over **WiFi**, not the serial
+link — the USB-C cable only powers the board.
+
+## Flash it
+
+```bash
+get_idf   # or: source ~/esp/esp-idf/export.sh
+cd experiences/02-claude-status
+cp main/wifi_secrets.h.example main/wifi_secrets.h   # then edit it -- 2.4GHz SSID/password
+idf.py set-target esp32s3
+idf.py -p /dev/ttyACM0 build flash monitor   # adjust the port for your OS
+```
+
+Watch the panel: a dim slate ring while WiFi associates, then a green
+`READY` card showing the board's IP address for ten seconds before it
+settles into a dim idle screen. Note that IP — see
+`docs/claude-hooks.md` for wiring it up to Claude Code, or jump straight
+to:
+
+```bash
+python3 host/orrery_claude_hook.py --set-board <the-ip-you-saw>
+python3 host/orrery_claude_hook.py --test   # walk every state without touching Claude Code
+```
+
+## What it looks like
+
+A ring around the edge of the panel, glow-layered the same way as 01's
+flame ring, colored and animated by the highest-priority thing any of
+your active Claude Code sessions is doing right now:
+
+| State | Ring | Motion |
+|---|---|---|
+| needs your approval | amber | panel brightness breathes |
+| waiting on you (idle prompt) | violet | slow spin |
+| a tool is running | cyan | fast spin |
+| Claude is thinking | blue | medium spin |
+| a session looks dead (no update in 2 minutes) | dull ochre | still |
+| Claude hit an abnormal stop | red | still |
+| just finished | green, briefly | still |
+| idle | near-black | still |
+
+Center text shows the project name, the state word, the tool and a
+truncated detail (command, filename, prompt...), and how long it's been
+in that state — ticking locally on the board, so it keeps advancing even
+if the host goes quiet mid-tool-call. A row of small dots above the ring
+shows every other active session at a glance, each colored by its own
+state, with the one currently on screen (the "focus" session) drawn
+larger.
+
+## Why the board runs the HTTP server, not the host
+
+The natural-seeming alternative is a host-side service the board polls,
+or vice versa with the host pushing over a socket it opens. Both add a
+second long-running process and a network hop for no benefit here — but
+there's also a hard constraint that settles it either way if you develop
+from WSL2: **WSL2's NAT lets outbound connections through but blocks
+inbound ones to the host.** A host-side server would simply be
+unreachable from the board. Flipping it — board listens, host POSTs out —
+sidesteps that entirely, and happens to be simpler everywhere else too.
+See `docs/networking.md` for the rest of the WiFi bring-up story
+(credentials, mDNS, the internal-RAM budget).
+
+## Why a queue, not `app_lock()` in the HTTP handler
+
+LVGL isn't thread-safe, and the HTTP handler runs on its own FreeRTOS task
+(`esp_http_server`'s task), not the LVGL task. The tempting quick fix is
+having the handler call `app_lock()`/`app_unlock()` directly while it
+updates the session table and redraws. That's the wrong call here for two
+reasons:
+
+1. **It couples response latency to render latency.** Taking the LVGL
+   mutex means the HTTP response can't return until whatever the LVGL
+   task is doing finishes — which, if you happen to hit `app_screenshot()`
+   mid-request, is *seconds*, not milliseconds. A hook's fire-and-forget
+   POST shouldn't be able to stall on that.
+2. **It couples the model to the render thread.** If the table can only
+   be mutated while holding the LVGL lock, then the model and the UI are
+   entangled by construction, which makes both harder to reason about
+   independently.
+
+Instead: the HTTP handler (and the WiFi event callback, which has the
+same problem — it runs on the system event task) only ever parses and
+pushes a small fixed-size struct onto a FreeRTOS queue, non-blocking
+(`xQueueSend(..., 0)`). A single `lv_timer`, firing every 200ms, is the
+*only* thing that drains the queue, mutates the session table, and
+re-renders. That timer callback already runs with the LVGL lock held —
+verified directly against `esp_lvgl_port`'s source
+(`lv_timer_handler()` is called from inside `lvgl_port_lock()`) — so
+nothing in the render path needs to take the lock itself.
+
+One consequence worth knowing: `status_model.c` (the session table and
+state machine) doesn't include `lvgl.h` or `esp_http_server.h` at all.
+That's not incidental — it's what makes "only the pump timer touches the
+model" a property you can check by reading the includes, not something
+you have to trust a comment about.
+
+## Why focus is priority-based, not a rotating carousel
+
+With more than one session active, something has to decide which one's
+detail is on the big text in the middle. A rotating carousel seems
+obvious, but it breaks the one property this display exists for: reading
+it in under a second and getting a real answer. If the "important"
+session is only shown one third of the time, the correctness of a glance
+depends on *when* you happened to look — which defeats the point.
+
+So: focus is always the session in the single highest-priority state
+(`ST_APPROVAL` > `ST_WAITING` > `ST_ERROR` > `ST_STALE` > `ST_TOOL` >
+`ST_WORKING` > `ST_IDLE` > `ST_DONE`), full stop. The dots row gives you
+the rest of the picture — count and per-session state — without any
+time-multiplexing. The only concession to rotation: if two or more
+sessions are genuinely tied at the top priority, the focus cycles between
+just that tied set every four seconds, because in that specific case
+there really is no single right answer — both need you.
+
+## HTTP API
+
+All JSON, no auth (see "Why no auth" below).
+
+### `GET /` — health / discovery
+
+```json
+{
+  "device": "orrery", "experience": "02-claude-status", "api": 1,
+  "ip": "192.168.1.42", "uptime_s": 4821, "sessions": 2,
+  "heap_internal_free": 91234, "heap_internal_min": 78012, "rssi": -54
+}
+```
+
+The two heap fields exist specifically so `docs/networking.md`'s
+internal-RAM budget can be re-checked on a board that's been running for
+weeks, without a serial cable.
+
+### `POST /event` — the one hooks actually call
+
+```json
+{"v": 1, "event": "PreToolUse", "session": "8f3a1c92...", "project": "orrery",
+ "tool": "Bash", "detail": "npm run build"}
+```
+
+All fields optional except `event` and `session`; unrecognized fields are
+ignored (so the host script can be newer than the firmware on the board)
+and an unrecognized `event` value is treated as a harmless presence pulse
+rather than a hard error, for the same reason. Response:
+
+```json
+{"ok": true, "state": "TOOL", "sessions": 2}
+```
+
+`state` here is a pure function of the event's shape (see
+`status_model_map_event_state()`), not the actual post-application table
+state — that mutation happens later, asynchronously, on the next pump
+tick. It's still the fastest way to spot a mapping bug from `curl`: send
+an event, see what state the firmware thinks it maps to.
+
+Errors: `400` (`bad json` / `missing event` / `missing session`), `413`
+(body over 1536 bytes — the device never trusts the host's own
+truncation), `503` (`busy`, the event queue is full — losing one status
+update is fine, blocking the network task is not).
+
+### `GET /sessions` — debug dump
+
+Full table as a JSON array (id, project, state, tool, detail, elapsed_s,
+age_s, is_focus). Not used by the hooks — this exists purely so
+multi-session behavior and the TTL rules below can be checked with `curl`
+instead of squinting at the panel.
+
+### `POST /clear` — test affordance
+
+Empties the table. Makes manual, repeatable state-by-state testing
+possible without power-cycling the board.
+
+### Session lifetime
+
+| Condition | Timeout | Result |
+|---|---|---|
+| working/running a tool, no update | 120s | -> STALE (still shown, different color) |
+| stale | +180s | removed |
+| just finished | 8s | -> IDLE |
+| idle / waiting / needs-approval / error | 30 min | removed |
+| `SessionEnd` received | immediate | removed |
+
+120 seconds for the working->stale transition specifically: a single
+`Bash` call can legitimately run for minutes with nothing happening
+between `PreToolUse` and `PostToolUse`, so this has to be longer than
+"this looks slow" and shorter than "a killed terminal leaves a ghost
+spinner up all night." Decaying to a visibly different color rather than
+silently removing the entry preserves "what was it doing when it died,"
+which a straight removal would throw away.
+
+### Why no auth
+
+This is a LAN device with no secrets and no actuators — worst case
+someone else on your network sees your project names and prompt
+snippets, or pokes `/clear`. A token would be real friction (configured
+on every host, rotated, stored somewhere) for a threat model that doesn't
+apply unless you're putting this on a network you don't trust. If you
+are, don't — this isn't designed for that.
+
+## Threading summary
+
+```
+httpd task ──parse──▶ status_event_t (fixed-size, by value)
+net event task ─────▶ │  xQueueSend(..., 0)  -- never blocks
+                      ▼
+              [ event queue, depth 12 ]
+                      │
+ LVGL task: lv_timer_handler() ── lock ALREADY held here (verified)
+                      ▼
+          model_pump_cb (lv_timer, every 200ms)
+            drain queue → status_model_apply()
+            status_model_tick()   -- TTL sweep
+            status_ui_render(&view)
+```
+
+`status_ui_render()` itself only restarts an animation (the spin arc, the
+approval breathe) when the driving state actually changed since the last
+call — tracked with a small internal "last applied key" — so calling it
+every 200ms doesn't restart a spinning arc every 200ms.
+
+## Files
+
+```
+main/
+  main.c            wiring: app_begin -> net_wifi_begin -> the pump timer
+  status_types.h     the state enum, session record, wire event, view struct
+  status_model.h/.c  session table + state machine -- no LVGL, no HTTP
+  status_ui.h/.c     all LVGL -- ring, dots, labels, animations
+  status_server.h/.c esp_http_server routes -- parses, pushes to the model
+  wifi_secrets.h.example / wifi_secrets.h (gitignored)
+host/
+  orrery_claude_hook.py    the hook dispatcher (see docs/claude-hooks.md)
+  settings.snippet.json    the block to merge into ~/.claude/settings.json
+```
