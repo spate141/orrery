@@ -91,8 +91,9 @@ hooked deliberately: `PermissionRequest` carries more structured detail,
 but Claude Code skips it entirely in auto permission mode, so
 `Notification` is the fallback that still fires there. Both can end up
 firing for the same approval — the board's event->state mapping is
-idempotent (setting the same state twice doesn't reset the on-device
-elapsed timer), so double-firing is harmless.
+idempotent (setting the same state twice doesn't reset `state_since_us`,
+the per-session clock the model tracks internally), so double-firing is
+harmless.
 
 Every hook uses `"async": true`. This is the one setting that makes the
 whole thing safe to install: without it, a board that's powered off,

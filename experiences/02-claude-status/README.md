@@ -80,27 +80,117 @@ the ring should react.
 ## What it looks like
 
 A ring around the edge of the panel, glow-layered the same way as 01's
-flame ring, colored and animated by the highest-priority thing any of
-your active Claude Code sessions is doing right now:
+flame ring, plus a small Claude-orange mascot standing in the middle of
+it, both colored and animated by the highest-priority thing any of your
+active Claude Code sessions is doing right now:
 
-| State | Ring | Motion |
-|---|---|---|
-| needs your approval | amber | panel brightness breathes |
-| waiting on you (idle prompt) | violet | slow spin |
-| a tool is running | cyan | fast spin |
-| Claude is thinking | blue | medium spin |
-| a session looks dead (no update in 2 minutes) | dull ochre | still |
-| Claude hit an abnormal stop | red | still |
-| just finished | green, briefly | still |
-| idle | near-black | still |
+| State | Ring | Motion | Mascot |
+|---|---|---|---|
+| needs your approval | amber | panel brightness breathes | one hand raised, eyes sweeping |
+| waiting on you (idle prompt) | violet | slow spin | looks around, blinks |
+| a tool is running | cyan | fast spin | holds and turns a cyan prop |
+| Claude is thinking | blue | medium spin | walks in place |
+| a session looks dead (no update in 2 minutes) | dull ochre | still | slumped, faded colors |
+| Claude hit an abnormal stop | red | still | droops |
+| just finished | green, briefly | still | stomps and throws confetti, twice, then settles into a grin |
+| idle | near-black | still | sleeps, breathing gently |
 
-Center text shows the project name, the state word, the tool and a
-truncated detail (command, filename, prompt...), and how long it's been
-in that state — ticking locally on the board, so it keeps advancing even
-if the host goes quiet mid-tool-call. A row of small dots above the ring
-shows every other active session at a glance, each colored by its own
-state, with the one currently on screen (the "focus" session) drawn
-larger.
+A single 28px word under the mascot names the state (`WORKING`,
+`RUNNING`, `APPROVE?`, `WAITING`, `DONE`, `ERROR`, `IDLE`, `STALLED`) in
+the same color as the ring — color, ring motion, and mascot animation are
+three redundant channels for the same fact, so the display stays legible
+even to a red/green colorblind viewer glancing at only one of them. The
+project name, tool name, detail string, elapsed timer, and multi-session
+summary that used to fill the rest of the panel are gone from the
+display, but not from the firmware: they still round-trip through
+`POST /event` and are still visible on `GET /sessions` (see the HTTP API
+section below) — a glance answers "does this need me," and `curl` answers
+"what exactly is it doing."
+
+A row of small dots above the ring shows every other active session at a
+glance, each colored by its own state, with the one currently on screen
+(the "focus" session) drawn larger. The WiFi-connecting, post-connect
+`READY`, and no-session idle screens get a mascot too (looking around,
+waving, and sleeping respectively) — see "The other screens" below.
+
+## Why the mascot is nothing but rectangles
+
+The mascot is a deliberate copy of the idiom in Anthropic's own site
+animations (reverse-engineered in
+["Reverse-Engineering Claude AI's Mascot Animations with SVG and GSAP"](https://tympanus.net/codrops/2026/05/05/reverse-engineering-claude-ais-mascot-animations-with-svg-and-gsap/)):
+the character is built **entirely from rectangles — no paths, no
+curves** — and animated purely by translating, resizing, and swapping
+between discrete frames. That maps directly onto LVGL: `mascot.c` builds
+the rig from ten plain `lv_obj`s (`lv_obj_create` + a finite
+`lv_obj_set_style_radius`, the same construction `app_circle` uses with
+`LV_RADIUS_CIRCLE`), each with a rest position/size relative to a shared
+origin, and every animation is a table of per-part `(dx, dy, dw, dh)`
+offsets from that rest pose.
+
+**Nothing here ever rotates.** `lv_obj_set_style_transform_rotation`
+forces LVGL's software renderer into `LV_LAYER_TYPE_TRANSFORM`, which
+allocates a temporary layer buffer *inside the draw pass* — on a board
+with roughly 130KB of internal RAM left after WiFi (see
+`docs/networking.md`), a per-frame draw-time allocation is exactly the
+failure mode that budget exists to avoid. `LV_USE_MATRIX` and
+`LV_USE_VECTOR_GRAPHIC` are both off in this experience's `sdkconfig`
+regardless. Every lean or tilt in the animation tables is done by
+offsetting the head and torso against fixed legs instead — the same trick
+the original SVG mascot uses.
+
+## One phase clock, not twenty tweens
+
+Each mascot animation is driven by a single `lv_anim_t` sweeping a phase
+value from 0 to 1000, whose exec callback derives a discrete frame index
+and repositions every part from that frame's row in a `const` offset
+table (flash, not RAM). This mirrors the pattern `status_ui.c` already
+uses for the ring's spin and breathe animations: the animated object
+itself (or a stable placeholder, for the mascot's case a zero-size
+"anchor" object) is passed as the animation's `var`, so
+`lv_anim_delete(var, exec_cb)` can find and cancel *exactly* one running
+animation before the next one starts.
+
+The alternative — one tween per limb — was rejected because canceling ~8
+independent tweens on every state change is 8 chances to miss one and
+leave a limb twitching under the next pose, and because relations like
+"the head bob runs at the torso's frequency" have to be re-derived by eye
+instead of being structural. A single phase clock also composes cleanly
+with the existing "only restart on a real state change" guard
+(`apply_state_key()`'s `s_last_ring_key` comparison in `status_ui.c`):
+`mascot_set_anim()` is itself idempotent, so a state that holds for ten
+minutes starts its walk cycle exactly once, not five times a second.
+
+Frames are discrete steps, not interpolated tweens between them — snappier
+at arm's length, integer-only, and consistent with the "translate, resize,
+swap frames" vocabulary above.
+
+## Burn-in on the idle screen
+
+The no-session idle screen (mascot asleep, `IDLE` + the board's IP) can
+sit on the panel for hours or days unattended, which on AMOLED is the one
+real risk in this whole design. Two mitigations, both in `mascot_tick()`:
+the sleeping/slumped mascot and its accompanying labels drift a few
+pixels left and right on an 8-minute cycle, and the mascot renders in a
+dimmer, desaturated palette (`MP_DIM`) — the same reasoning that already
+kept the idle screen's IP text deliberately dim before the mascot existed.
+
+## The other screens
+
+Every screen shares the same mascot ground line and the same 28px "word"
+line beneath it, so there's one layout instead of several special cases:
+
+| Screen | Mascot | Big word (28px) | Small line (14px) |
+|---|---|---|---|
+| WiFi connecting | looks around | `CONNECTING` | — |
+| WiFi lost, retrying | slumped, faded | `WIFI LOST` | `retry N - <reason>` |
+| `READY` card (10s after connect) | waves | **the board's IP** | `READY` |
+| idle, no session | sleeps, dim, drifting | `IDLE` | the IP, dim, drifting |
+
+On the `READY` card the IP is deliberately the biggest, least ambiguous
+thing on the panel — it's the number you have to type into
+`orrery_claude_hook.py --set-board` — with `READY` demoted to the small
+line below it rather than above; the mascot waves off to the side without
+crowding it.
 
 ## Why the board runs the HTTP server, not the host
 
@@ -268,9 +358,10 @@ net event task ─────▶ │  xQueueSend(..., 0)  -- never blocks
 ```
 
 `status_ui_render()` itself only restarts an animation (the spin arc, the
-approval breathe) when the driving state actually changed since the last
-call — tracked with a small internal "last applied key" — so calling it
-every 200ms doesn't restart a spinning arc every 200ms.
+approval breathe, and now the mascot) when the driving state actually
+changed since the last call — tracked with a small internal "last applied
+key" in `apply_state_key()` — so calling it every 200ms doesn't restart a
+spinning arc, or a walk cycle, every 200ms.
 
 ## Files
 
@@ -279,7 +370,11 @@ main/
   main.c            wiring: app_begin -> net_wifi_begin -> the pump timer
   status_types.h     the state enum, session record, wire event, view struct
   status_model.h/.c  session table + state machine -- no LVGL, no HTTP
-  status_ui.h/.c     all LVGL -- ring, dots, labels, animations
+  status_ui.h/.c     ring, dots, the state-word/sub labels, and wiring the
+                      mascot's animation/palette to each state
+  mascot.h/.c        the mascot itself -- rig geometry, per-state animation
+                      tables, confetti, burn-in drift (see "Why the mascot
+                      is nothing but rectangles" above)
   status_server.h/.c esp_http_server routes -- parses, pushes to the model
   wifi_secrets.h.example / wifi_secrets.h (gitignored)
 host/

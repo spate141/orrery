@@ -63,10 +63,11 @@ experiences/
                        smoothly. Confirms the panel, color order, and
                        LVGL bring-up are all correct.
   02-claude-status/    a live Claude Code status display -- a colored,
-                       animated ring shows what your Claude Code
-                       session(s) are doing (thinking, running a tool,
-                       waiting on your approval), pushed over WiFi from
-                       Claude Code hooks on your host machine.
+                       animated ring plus a small Claude mascot show what
+                       your Claude Code session(s) are doing (thinking,
+                       running a tool, waiting on your approval), pushed
+                       over WiFi from Claude Code hooks on your host
+                       machine.
   (more to come -- each new experience gets its own numbered folder here)
 
 docs/
@@ -97,6 +98,21 @@ idf.py -p /dev/ttyACM0 build flash monitor   # adjust the port for your OS
 See [docs/esp-idf-setup.md](docs/esp-idf-setup.md) for first-time
 toolchain setup, and [docs/wsl-usb-passthrough.md](docs/wsl-usb-passthrough.md)
 if you're flashing from WSL.
+
+## Taking a screenshot
+
+The board has no camera, so screenshots are pulled off the panel over
+serial instead:
+
+```bash
+# Close any open `idf.py monitor` first -- both want the same serial port.
+python3 scripts/screenshot.py --port /dev/ttyACM0 --out screenshot.png
+# press the board's BOOT button when the script says it's waiting
+```
+
+Requires `pyserial` and `pillow` (`pip install pyserial pillow`) via the
+system Python, not the ESP-IDF virtualenv. See
+[docs/screenshot.md](docs/screenshot.md) for how it works.
 
 ---
 

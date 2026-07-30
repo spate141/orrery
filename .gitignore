@@ -220,10 +220,6 @@ common/components/*/managed_components/
 # see experiences/02-claude-status/README.md
 experiences/*/main/wifi_secrets.h
 
-# Debug screenshots pulled off the device via scripts/screenshot.py
-# (docs/screenshot.md) -- captures for a specific debugging session,
-# not something to keep versioned.
-/screenshot.png
 
 # IDE
 .idea/
