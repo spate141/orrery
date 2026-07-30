@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="logo.png" width="150" alt="orrery" />
+</p>
+
+
 # Orrery
 
 A collection of small, self-contained visual "experiences" built for one

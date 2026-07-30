@@ -1,10 +1,7 @@
 # 01 — Breathing ring
 
 The first thing rendered on this hardware: a single ring, centered on the
-panel, that breathes — dims and brightens smoothly on a ~5 second cycle. This
-is Phase 1 of the project (see the repo root `plan.md`): confirming the panel,
-color order, and LVGL bring-up are all correct before anything more elaborate
-gets built on top.
+panel, that breathes — dims and brightens smoothly on a ~5 second cycle.
 
 ## Flash it
 
@@ -51,8 +48,7 @@ b = (exp(sin(phase)) - 1/e) / (e - 1/e)    // 0..1, eases at both ends
 brightness = MIN + (MAX - MIN) * b
 ```
 
-`MIN = 0x30`, `MAX = 0xFF` (per the state-machine notes in the repo root
-`plan.md`), one full cycle every 5000ms. Implemented in `main.c` as
+`MIN = 0x30`, `MAX = 0xFF`, one full cycle every 5000ms. Implemented in `main.c` as
 `breathe_curve_to_brightness()`, driven by an `lv_anim` that sweeps a linear
 phase value; the easing is entirely in the curve, not in the animation path.
 

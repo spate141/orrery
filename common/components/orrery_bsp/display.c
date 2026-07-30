@@ -20,7 +20,7 @@ static const char *TAG = "display";
 #define LCD_BITS_PER_PIXEL 16
 
 // A 400x400 animated object needs ceil(400/buffer_height) render+flush
-// passes per frame. At the plan.md-suggested 1/12-screen buffer height
+// passes per frame. 1/12-screen buffer height
 // (~38 lines), that's ~11 passes/frame; measured render time was ~60ms
 // regardless of pixel format (RGB565 vs ARGB8888), while flush stayed
 // ~0ms — pointing at fixed per-pass overhead accumulating across many
