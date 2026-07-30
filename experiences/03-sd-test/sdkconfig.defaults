@@ -1,0 +1,2 @@
+# Overrides specific to the SD test experience go here, layered on top of
+# ../../common/sdkconfig.defaults. Empty for now.
